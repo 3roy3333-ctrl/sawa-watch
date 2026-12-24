@@ -1,0 +1,15 @@
+{
+  "name": "sawa-watch",
+  "version": "1.0.0",
+  "description": "تطبيق ويب عربي بسيط للمشاهدة الجماعية المتزامنة عبر يوتيوب أو أي رابط فيديو",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "dev": "node --watch server.js"
+  },
+  "dependencies": {
+    "express": "^5.3.0",
+    "ws": "^8.23.4",
+    "yt-search": "^2.13.1"
+  }
+}

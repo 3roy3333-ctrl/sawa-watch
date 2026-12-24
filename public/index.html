@@ -1,0 +1,386 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>سَوا — مشاهدة متزامنة</title>
+  <meta name="description" content="تطبيق ويب عربي بسيط للمشاهدة الجماعية المتزامنة عبر يوتيوب أو أي رابط فيديو مباشر مع تحكم كامل للمضيف أو للجميع." />
+  <meta name="theme-color" content="#0b0d10" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="styles.css" />
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23e5484d'/%3E%3Cpath d='M12 9.5v13l11-6.5z' fill='white'/%3E%3C/svg%3E" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Top Compact Bar -->
+    <header class="topbar" id="topbar">
+      <div class="brand">
+        <span class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none">
+            <path d="M8.5 6.8L18 12l-9.5 5.2V6.8z" fill="currentColor" />
+            <circle cx="5.2" cy="12" r="1.4" fill="currentColor" opacity="0.7" />
+          </svg>
+        </span>
+        <div class="brand-text">
+          <h1>سَوا</h1>
+          <span class="connection-status" id="connectionStatus" aria-live="polite">
+            <span class="status-dot" id="statusDot"></span>
+            <span id="statusText">جارٍ الاتصال…</span>
+          </span>
+        </div>
+      </div>
+
+      <div class="topbar-actions">
+        <!-- Viewer Count -->
+        <div class="pill viewers-pill" id="viewersPill" title="عدد المتصلين حالياً">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" />
+            <circle cx="9" cy="7" r="4" />
+            <path d="M22 21v-2a4 4 0 0 0-3-3.87" />
+            <path d="M16 3.13a4 4 0 0 1 0 7.75" />
+          </svg>
+          <span id="viewerCount">1</span>
+        </div>
+
+        <!-- Control Mode Switch (Interactive for Host, Status Badge for Guest) -->
+        <div class="control-toggle" id="hostControlToggle" role="group" aria-label="صلاحية التحكم" hidden>
+          <button type="button" class="toggle-btn active" id="modeHostBtn" data-mode="host" aria-pressed="true">
+            المضيف فقط
+          </button>
+          <button type="button" class="toggle-btn" id="modeBothBtn" data-mode="both" aria-pressed="false">
+            التحكم للاثنين
+          </button>
+        </div>
+
+        <div class="pill role-pill" id="guestRoleBadge" hidden>
+          <span class="role-icon" id="roleIcon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+              <rect x="3" y="11" width="18" height="11" rx="2" ry="2" />
+              <path d="M7 11V7a5 5 0 0 1 10 0v4" />
+            </svg>
+          </span>
+          <span id="guestRoleText">المتحكم: المضيف</span>
+        </div>
+
+        <!-- Share Link Button -->
+        <button type="button" class="btn-primary copy-link-btn" id="copyLinkBtn" title="نسخ رابط المشاهدة المشترك">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71" />
+            <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71" />
+          </svg>
+          <span id="copyLinkLabel">نسخ الرابط</span>
+        </button>
+      </div>
+    </header>
+
+    <!-- Main Cinema Stage -->
+    <main class="workspace">
+      <section class="stage-section" aria-label="مشغل الفيديو المتزامن">
+        <div class="player-stage" id="playerStage" tabindex="0">
+          <!-- Video Surfaces -->
+          <div class="media-layer" id="mediaLayer">
+            <div id="youtubeMount" class="player-surface" hidden></div>
+            <video id="htmlVideo" class="player-surface" playsinline preload="metadata" hidden></video>
+            <iframe
+              id="vimeoFrame"
+              class="player-surface"
+              allow="autoplay; fullscreen; picture-in-picture"
+              allowfullscreen
+              hidden
+            ></iframe>
+            <iframe
+              id="embedFrame"
+              class="player-surface"
+              allow="autoplay; fullscreen; picture-in-picture; encrypted-media"
+              allowfullscreen
+              hidden
+            ></iframe>
+          </div>
+
+          <!-- Interaction Shield (prevents guest clicks from desyncing native iframes, toggles play/pause for controller) -->
+          <div class="stage-shield" id="stageShield" hidden aria-hidden="true"></div>
+
+          <!-- Empty State -->
+          <div class="empty-state" id="emptyState">
+            <div class="empty-glow" aria-hidden="true"></div>
+            <div class="empty-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+                <rect x="2" y="4" width="20" height="16" rx="3" />
+                <path d="M10 9.5l5 2.5-5 2.5v-5z" fill="currentColor" stroke="none" />
+              </svg>
+            </div>
+            <h2 id="emptyTitle">اختر فيديو وابدأ المشاهدة سَوا</h2>
+            <p id="emptyDesc">افتح يوتيوب بالأسفل أو الصق أي رابط فيديو، وسيعمل متزامناً مع كل من يملك رابط التطبيق.</p>
+          </div>
+
+          <!-- Error Overlay -->
+          <div class="stage-overlay error-overlay" id="errorOverlay" hidden>
+            <div class="overlay-card">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <circle cx="12" cy="12" r="10" />
+                <line x1="12" y1="8" x2="12" y2="12" />
+                <line x1="12" y1="16" x2="12.01" y2="16" />
+              </svg>
+              <p id="errorMessage">تعذر تشغيل الفيديو.</p>
+            </div>
+          </div>
+
+          <!-- Autoplay Unlock Overlay -->
+          <button type="button" class="stage-overlay unlock-overlay" id="unlockOverlay" hidden>
+            <div class="overlay-card unlock-card">
+              <span class="unlock-play-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="currentColor">
+                  <path d="M8 5.5v13l11-6.5z" />
+                </svg>
+              </span>
+              <strong>انقر لتفعيل الصوت والمزامنة</strong>
+              <span>المتصفح يتطلب نقرة واحدة لتشغيل الفيديو بصوته</span>
+            </div>
+          </button>
+
+          <!-- Top Stage Info Overlay (title + sync badge) -->
+          <div class="stage-top-hud" id="stageTopHud" hidden>
+            <div class="now-playing-meta">
+              <span class="source-badge" id="sourceBadge">YouTube</span>
+              <span class="now-playing-title" id="nowPlayingTitle" dir="auto"></span>
+            </div>
+            <button type="button" class="hud-chip" id="nativeControlsToggleBtn" title="إظهار أو إخفاء أزرار المشغل الأصلي (للجودة أو الترجمة)" hidden>
+              أزرار المشغل
+            </button>
+          </div>
+
+          <!-- Center Feedback Flash -->
+          <div class="center-flash" id="centerFlash" aria-hidden="true"></div>
+
+          <!-- Custom Synchronized Controls Bar -->
+          <div class="controls-bar" id="controlsBar" hidden>
+            <div class="progress-wrap" id="progressWrap" dir="ltr">
+              <input
+                type="range"
+                id="seekSlider"
+                class="seek-slider"
+                min="0"
+                max="1000"
+                step="1"
+                value="0"
+                aria-label="شريط تقدم الفيديو"
+              />
+              <div class="progress-track">
+                <div class="progress-fill" id="progressFill"></div>
+              </div>
+              <div class="seek-tooltip" id="seekTooltip" hidden>00:00</div>
+            </div>
+
+            <div class="controls-row">
+              <!-- Play / Skip / Time -->
+              <div class="controls-group">
+                <button type="button" class="ctrl-btn primary-ctrl" id="playPauseBtn" aria-label="تشغيل أو إيقاف" title="تشغيل / إيقاف (Space)">
+                  <svg id="playIcon" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                    <path d="M8 5.5v13l11-6.5z" />
+                  </svg>
+                  <svg id="pauseIcon" viewBox="0 0 24 24" fill="currentColor" hidden aria-hidden="true">
+                    <rect x="6" y="5" width="4" height="14" rx="1" />
+                    <rect x="14" y="5" width="4" height="14" rx="1" />
+                  </svg>
+                </button>
+
+                <button type="button" class="ctrl-btn" id="back10Btn" aria-label="ترجيع 10 ثوانٍ" title="ترجيع 10 ثوانٍ">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M3 12a9 9 0 1 0 3-6.7L3 8" />
+                    <path d="M3 3v5h5" />
+                    <text x="12" y="15.5" font-size="7.5" text-anchor="middle" fill="currentColor" stroke="none" font-weight="600">10</text>
+                  </svg>
+                </button>
+
+                <button type="button" class="ctrl-btn" id="fwd10Btn" aria-label="تقديم 10 ثوانٍ" title="تقديم 10 ثوانٍ">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M21 12a9 9 0 1 1-3-6.7L21 8" />
+                    <path d="M21 3v5h-5" />
+                    <text x="12" y="15.5" font-size="7.5" text-anchor="middle" fill="currentColor" stroke="none" font-weight="600">10</text>
+                  </svg>
+                </button>
+
+                <div class="time-display" dir="ltr">
+                  <span id="currentTimeText">0:00</span>
+                  <span class="time-sep">/</span>
+                  <span id="durationText">0:00</span>
+                </div>
+              </div>
+
+              <!-- Volume / Sync / Fullscreen -->
+              <div class="controls-group">
+                <div class="volume-control" dir="ltr">
+                  <button type="button" class="ctrl-btn" id="muteBtn" aria-label="كتم أو تفعيل الصوت" title="الصوت (M)">
+                    <svg id="volHighIcon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                      <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" fill="currentColor" stroke="none" />
+                      <path d="M15.54 8.46a5 5 0 0 1 0 7.07" />
+                      <path d="M19.07 4.93a10 10 0 0 1 0 14.14" />
+                    </svg>
+                    <svg id="volMuteIcon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" hidden aria-hidden="true">
+                      <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" fill="currentColor" stroke="none" />
+                      <line x1="23" y1="9" x2="17" y2="15" />
+                      <line x1="17" y1="9" x2="23" y2="15" />
+                    </svg>
+                  </button>
+                  <input
+                    type="range"
+                    id="volumeSlider"
+                    class="volume-slider"
+                    min="0"
+                    max="100"
+                    step="1"
+                    value="100"
+                    aria-label="مستوى الصوت المحلي"
+                  />
+                </div>
+
+                <button type="button" class="ctrl-btn" id="syncNowBtn" title="إعادة مزامنة الفيديو الآن" aria-label="مزامنة الآن">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M21 12a9 9 0 0 1-9 9m9-9a9 9 0 0 0-9-9m9 9H3m9 9a9 9 0 0 1-9-9m9 9c1.66 0 3-4.03 3-9s-1.34-9-3-9m0 18c-1.66 0-3-4.03-3-9s1.34-9 3-9" />
+                  </svg>
+                </button>
+
+                <button type="button" class="ctrl-btn fullscreen-btn" id="fullscreenBtn" aria-label="ملء الشاشة" title="ملء الشاشة (F)">
+                  <svg id="fsEnterIcon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M8 3H5a2 2 0 0 0-2 2v3" />
+                    <path d="M21 8V5a2 2 0 0 0-2-2h-3" />
+                    <path d="M3 16v3a2 2 0 0 0 2 2h3" />
+                    <path d="M16 21h3a2 2 0 0 0 2-2v-3" />
+                  </svg>
+                  <svg id="fsExitIcon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" hidden aria-hidden="true">
+                    <path d="M8 3v3a2 2 0 0 1-2 2H3" />
+                    <path d="M21 8h-3a2 2 0 0 1-2-2V3" />
+                    <path d="M3 16h3a2 2 0 0 1 2 2v3" />
+                    <path d="M16 21v-3a2 2 0 0 1 2-2h3" />
+                  </svg>
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Limited Sync Banner for Dailymotion / Twitch -->
+        <div class="limited-sync-note" id="limitedSyncNote" hidden>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="10" />
+            <line x1="12" y1="16" x2="12" y2="12" />
+            <line x1="12" y1="8" x2="12.01" y2="8" />
+          </svg>
+          <span id="limitedSyncText">هذا المصدر يتيح مزامنة فتح الفيديو فقط؛ لمزامنة الإيقاف والتقديم بالثانية استخدم يوتيوب أو Vimeo أو رابط MP4 / M3U8.</span>
+        </div>
+      </section>
+
+      <!-- Two-Feature Dock ONLY: (1) YouTube Inside Same Window, (2) Paste Any Video Link -->
+      <section class="source-dock" aria-label="اختيار الفيديو">
+        <div class="dock-header">
+          <div class="dock-tabs" role="tablist" aria-label="طريقتا التشغيل">
+            <button
+              type="button"
+              role="tab"
+              id="tabYoutube"
+              class="dock-tab active"
+              aria-selected="true"
+              aria-controls="panelYoutube"
+            >
+              <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                <path d="M23.5 6.2a3 3 0 0 0-2.1-2.1C19.5 3.6 12 3.6 12 3.6s-7.5 0-9.4.5A3 3 0 0 0 .5 6.2 31 31 0 0 0 0 12a31 31 0 0 0 .5 5.8 3 3 0 0 0 2.1 2.1c1.9.5 9.4.5 9.4.5s7.5 0 9.4-.5a3 3 0 0 0 2.1-2.1A31 31 0 0 0 24 12a31 31 0 0 0-.5-5.8zM9.6 15.6V8.4l6.3 3.6-6.3 3.6z" />
+              </svg>
+              <span>يوتيوب</span>
+            </button>
+
+            <button
+              type="button"
+              role="tab"
+              id="tabUrl"
+              class="dock-tab"
+              aria-selected="false"
+              aria-controls="panelUrl"
+            >
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71" />
+                <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71" />
+              </svg>
+              <span>رابط فيديو</span>
+            </button>
+          </div>
+
+          <span class="dock-lock-note" id="dockLockNote" hidden>
+            التحكم حالياً بيد المضيف
+          </span>
+        </div>
+
+        <!-- Feature 1: YouTube Browser / Search in Same Window -->
+        <div class="dock-panel active" id="panelYoutube" role="tabpanel" aria-labelledby="tabYoutube">
+          <form class="input-row" id="ytSearchForm" autocomplete="off">
+            <div class="input-box">
+              <svg class="input-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <circle cx="11" cy="11" r="8" />
+                <line x1="21" y1="21" x2="16.65" y2="16.65" />
+              </svg>
+              <input
+                type="text"
+                id="ytSearchInput"
+                placeholder="ابحث في يوتيوب أو الصق رابط فيديو يوتيوب…"
+                aria-label="بحث في يوتيوب"
+              />
+              <button type="button" class="clear-btn" id="ytClearBtn" hidden aria-label="مسح البحث">×</button>
+            </div>
+            <button type="submit" class="btn-accent" id="ytSearchBtn">
+              <span>بحث</span>
+            </button>
+          </form>
+
+          <div class="yt-results-area" id="ytResultsArea">
+            <div class="yt-hint" id="ytHint">
+              اكتب اسم أي فيديو أو قناة أو بث مباشر، أو الصق رابط يوتيوب ليفتح مباشرة في نفس النافذة.
+            </div>
+            <div class="yt-grid" id="ytGrid" hidden></div>
+          </div>
+        </div>
+
+        <!-- Feature 2: Paste Any Video URL from the Internet -->
+        <div class="dock-panel" id="panelUrl" role="tabpanel" aria-labelledby="tabUrl" hidden>
+          <form class="input-row" id="urlForm" autocomplete="off">
+            <div class="input-box">
+              <svg class="input-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M15 7h3a5 5 0 0 1 5 5 5 5 0 0 1-5 5h-3m-6 0H6a5 5 0 0 1-5-5 5 5 0 0 1 5-5h3" />
+                <line x1="8" y1="12" x2="16" y2="12" />
+              </svg>
+              <input
+                type="text"
+                inputmode="url"
+                id="videoUrlInput"
+                dir="ltr"
+                placeholder="https://example.com/video.mp4"
+                aria-label="رابط الفيديو"
+              />
+              <button type="button" class="paste-btn" id="pasteUrlBtn" title="لصق من الحافظة">لصق</button>
+            </div>
+            <button type="submit" class="btn-accent" id="playUrlBtn">
+              <span>تشغيل متزامن</span>
+            </button>
+          </form>
+
+          <div class="url-meta-row">
+            <span class="detected-pill" id="detectedTypePill" hidden></span>
+            <span class="url-help">
+              يدعم: YouTube، روابط الفيديو المباشرة (MP4 / WebM / OGG)، البث المباشر (M3U8)، Vimeo، Dailymotion، Twitch.
+            </span>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- Toast Notification -->
+  <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
+
+  <!-- Player SDKs -->
+  <script src="https://cdn.jsdelivr.net/npm/hls.js@1.5.18/dist/hls.min.js" defer></script>
+  <script src="https://player.vimeo.com/api/player.js" defer></script>
+  <script src="https://www.youtube.com/iframe_api" defer></script>
+  <script src="app.js" defer></script>
+</body>
+</html>
