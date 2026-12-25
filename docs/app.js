@@ -1618,6 +1618,9 @@
     scheduleHudAutoHide();
   }
 
+  const isIOSDevice = /iPad|iPhone|iPod/.test(navigator.userAgent)
+    || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+
   async function toggleFullscreen(e) {
     if (e && typeof e.stopPropagation === 'function') e.stopPropagation();
     closeQualityMenu();
@@ -1633,18 +1636,34 @@
       return;
     }
 
+    // On iPhone/iPad Safari, non-video div fullscreen is unsupported — jump straight to CSS fullscreen
+    if (isIOSDevice) {
+      setPseudoFullscreen(true);
+      return;
+    }
+
     const target = el.playerStage;
     const req = target.requestFullscreen || target.webkitRequestFullscreen;
-    // On iOS Safari requestFullscreen is either undefined or fails on non-video divs;
-    // always fall back seamlessly to CSS pseudo-fullscreen so controls stay synced and visible!
     if (req) {
+      let enteredNative = false;
       try {
-        await req.call(target);
+        const result = req.call(target);
+        if (result && typeof result.then === 'function') {
+          await Promise.race([
+            result.then(() => { enteredNative = Boolean(nativeFsElement()); }),
+            new Promise((r) => setTimeout(r, 250)),
+          ]);
+        } else {
+          await new Promise((r) => setTimeout(r, 80));
+          enteredNative = Boolean(nativeFsElement());
+        }
+      } catch {
+        enteredNative = false;
+      }
+      if (enteredNative || nativeFsElement()) {
         updateFullscreenUi();
         scheduleHudAutoHide();
         return;
-      } catch {
-        // Fallback below
       }
     }
     setPseudoFullscreen(true);

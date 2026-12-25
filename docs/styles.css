@@ -482,7 +482,7 @@ input {
   position: absolute;
   top: 0;
   inset-inline: 0;
-  z-index: 6;
+  z-index: 12;
   padding: 14px 16px 28px;
   background: linear-gradient(180deg, rgba(0, 0, 0, 0.78) 0%, transparent 100%);
   display: flex;
@@ -592,7 +592,7 @@ input {
   position: absolute;
   bottom: 0;
   inset-inline: 0;
-  z-index: 6;
+  z-index: 12;
   padding: 28px 14px 12px;
   background: linear-gradient(0deg, rgba(0, 0, 0, 0.88) 0%, rgba(0, 0, 0, 0.45) 60%, transparent 100%);
   display: flex;
