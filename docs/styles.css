@@ -1158,3 +1158,295 @@ input {
     grid-template-columns: 1fr;
   }
 }
+
+/* ---- iOS/Desktop Guaranteed Fullscreen Fallback ---- */
+body.sawa-fs-open {
+  overflow: hidden !important;
+  overscroll-behavior: none;
+}
+
+.player-stage.is-fullscreen,
+.player-stage:fullscreen,
+.player-stage:-webkit-full-screen {
+  position: fixed !important;
+  inset: 0 !important;
+  width: 100vw !important;
+  width: 100dvw !important;
+  height: 100vh !important;
+  height: 100dvh !important;
+  max-height: none !important;
+  max-width: none !important;
+  aspect-ratio: auto !important;
+  border-radius: 0 !important;
+  margin: 0 !important;
+  z-index: 9999 !important;
+  background: #000 !important;
+}
+
+.player-stage.is-fullscreen .stage-top-hud,
+.player-stage:fullscreen .stage-top-hud {
+  padding-top: max(14px, env(safe-area-inset-top));
+  padding-inline: max(16px, env(safe-area-inset-right)) max(16px, env(safe-area-inset-left));
+}
+
+.player-stage.is-fullscreen .controls-bar,
+.player-stage:fullscreen .controls-bar {
+  padding-bottom: max(14px, env(safe-area-inset-bottom));
+  padding-inline: max(14px, env(safe-area-inset-right)) max(14px, env(safe-area-inset-left));
+}
+
+/* HUD Actions */
+.hud-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.hud-fs-btn {
+  border-color: rgba(255, 255, 255, 0.28);
+}
+
+.player-stage.is-fullscreen .hud-fs-btn,
+.player-stage:fullscreen .hud-fs-btn {
+  background: rgba(229, 72, 77, 0.9);
+  border-color: var(--accent);
+}
+
+/* ---- Quality Selector Popover ---- */
+.quality-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+
+.quality-btn {
+  height: 34px;
+  padding: 0 10px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: 9px;
+  background: rgba(12, 15, 20, 0.6);
+  color: #fff;
+  font-size: 0.78rem;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 140ms ease, border-color 140ms ease;
+}
+
+.quality-btn svg {
+  width: 15px;
+  height: 15px;
+  flex-shrink: 0;
+}
+
+.quality-btn:hover,
+.quality-btn[aria-expanded='true'] {
+  background: rgba(255, 255, 255, 0.16);
+  border-color: rgba(255, 255, 255, 0.32);
+}
+
+.quality-menu {
+  position: absolute;
+  bottom: calc(100% + 10px);
+  left: 0;
+  min-width: 168px;
+  max-height: 260px;
+  overflow-y: auto;
+  border-radius: 12px;
+  background: rgba(18, 22, 28, 0.97);
+  border: 1px solid var(--border-strong);
+  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.65);
+  backdrop-filter: blur(12px);
+  padding: 6px;
+  z-index: 25;
+}
+
+.quality-menu-head {
+  font-size: 0.74rem;
+  font-weight: 600;
+  color: var(--ink-muted);
+  padding: 5px 10px 6px;
+  border-bottom: 1px solid var(--border-subtle);
+  margin-bottom: 4px;
+}
+
+.quality-options {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.quality-option {
+  width: 100%;
+  border: 0;
+  background: transparent;
+  color: var(--ink-primary);
+  font-size: 0.82rem;
+  font-weight: 500;
+  padding: 8px 10px;
+  border-radius: 8px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  cursor: pointer;
+  text-align: right;
+  transition: background 120ms ease;
+}
+
+.quality-option:hover {
+  background: rgba(255, 255, 255, 0.1);
+}
+
+.quality-option.active {
+  background: var(--accent-soft);
+  color: #ff9a9d;
+  font-weight: 600;
+}
+
+.quality-option .q-check {
+  font-size: 0.85rem;
+}
+
+.quality-empty-note {
+  padding: 8px 10px;
+  font-size: 0.78rem;
+  color: var(--ink-secondary);
+  line-height: 1.5;
+}
+
+/* ---- Google / Web Search Tab ---- */
+.dock-tab#tabGoogle.active svg {
+  color: #60a5fa;
+}
+
+.web-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.btn-secondary {
+  height: 44px;
+  padding: 0 14px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-strong);
+  background: var(--bg-elevated);
+  color: var(--ink-primary);
+  font-size: 0.86rem;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background var(--transition), border-color var(--transition);
+}
+
+.btn-secondary:hover {
+  background: var(--bg-hover);
+  border-color: rgba(255, 255, 255, 0.28);
+}
+
+.source-filters {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.filter-chip {
+  height: 30px;
+  padding: 0 12px;
+  border-radius: 999px;
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-canvas);
+  color: var(--ink-secondary);
+  font-size: 0.78rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background var(--transition), color var(--transition), border-color var(--transition);
+}
+
+.filter-chip:hover {
+  color: var(--ink-primary);
+  border-color: var(--border-strong);
+}
+
+.filter-chip.active {
+  background: rgba(96, 165, 250, 0.16);
+  color: #93c5fd;
+  border-color: rgba(96, 165, 250, 0.42);
+}
+
+.yt-source-tag {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  padding: 2px 7px;
+  border-radius: 5px;
+  background: rgba(0, 0, 0, 0.78);
+  color: #fff;
+  font-size: 0.68rem;
+  font-weight: 700;
+  backdrop-filter: blur(4px);
+}
+
+.yt-source-tag.dailymotion {
+  background: rgba(0, 102, 220, 0.88);
+}
+
+.yt-source-tag.archive {
+  background: rgba(245, 158, 11, 0.9);
+  color: #111;
+}
+
+.yt-source-tag.youtube {
+  background: rgba(229, 72, 77, 0.92);
+}
+
+.yt-thumb-placeholder {
+  width: 100%;
+  height: 100%;
+  display: grid;
+  place-items: center;
+  color: var(--ink-muted);
+  background: linear-gradient(135deg, #161b22 0%, #0d1117 100%);
+  font-size: 0.8rem;
+  font-weight: 600;
+}
+
+@media (max-width: 720px) {
+  .web-actions {
+    width: 100%;
+  }
+
+  .web-actions .btn-accent,
+  .web-actions .btn-secondary {
+    flex: 1;
+  }
+
+  .quality-btn {
+    padding: 0 8px;
+    font-size: 0.74rem;
+  }
+
+  .quality-menu {
+    right: auto;
+    left: -10px;
+  }
+
+  .controls-bar {
+    padding-inline: 8px;
+  }
+
+  .ctrl-btn {
+    width: 34px;
+    height: 34px;
+  }
+}

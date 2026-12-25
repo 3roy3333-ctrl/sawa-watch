@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <title>سَوا — مشاهدة متزامنة</title>
-  <meta name="description" content="تطبيق ويب عربي بسيط للمشاهدة الجماعية المتزامنة عبر يوتيوب أو أي رابط فيديو مباشر مع تحكم كامل للمضيف أو للجميع." />
+  <meta name="description" content="تطبيق ويب عربي بسيط للمشاهدة الجماعية المتزامنة عبر يوتيوب أو البحث في جوجل والويب مع خيارات جودة العرض وملء الشاشة." />
   <meta name="theme-color" content="#0b0d10" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
@@ -81,7 +81,7 @@
         <div class="player-stage" id="playerStage" tabindex="0">
           <div class="media-layer" id="mediaLayer">
             <div id="youtubeMount" class="player-surface" hidden></div>
-            <video id="htmlVideo" class="player-surface" playsinline preload="metadata" hidden></video>
+            <video id="htmlVideo" class="player-surface" playsinline webkit-playsinline preload="metadata" hidden></video>
             <iframe
               id="vimeoFrame"
               class="player-surface"
@@ -109,7 +109,7 @@
               </svg>
             </div>
             <h2 id="emptyTitle">اختر فيديو وابدأ المشاهدة سَوا</h2>
-            <p id="emptyDesc">افتح يوتيوب بالأسفل أو الصق أي رابط فيديو، وسيعمل متزامناً مع كل من يملك رابط الغرفة.</p>
+            <p id="emptyDesc">افتح يوتيوب أو ابحث من تبويب «بحث جوجل» بالأسفل، وسيعمل الفيديو متزامناً مع كل من يملك رابط الغرفة.</p>
           </div>
 
           <div class="stage-overlay error-overlay" id="errorOverlay" hidden>
@@ -120,6 +120,7 @@
                 <line x1="12" y1="16" x2="12.01" y2="16" />
               </svg>
               <p id="errorMessage">تعذر تشغيل الفيديو.</p>
+              <button type="button" class="btn-primary" id="openSourceBtn" hidden>فتح في تبويب جديد</button>
             </div>
           </div>
 
@@ -135,18 +136,25 @@
             </div>
           </button>
 
+          <!-- Top HUD inside player (always accessible in fullscreen & limited embeds) -->
           <div class="stage-top-hud" id="stageTopHud" hidden>
             <div class="now-playing-meta">
               <span class="source-badge" id="sourceBadge">YouTube</span>
               <span class="now-playing-title" id="nowPlayingTitle" dir="auto"></span>
             </div>
-            <button type="button" class="hud-chip" id="nativeControlsToggleBtn" title="إظهار أو إخفاء أزرار المشغل الأصلي (للجودة أو الترجمة)" hidden>
-              أزرار المشغل
-            </button>
+            <div class="hud-actions">
+              <button type="button" class="hud-chip" id="nativeControlsToggleBtn" title="إظهار أو إخفاء أزرار المشغل الأصلي" hidden>
+                أزرار المشغل
+              </button>
+              <button type="button" class="hud-chip hud-fs-btn" id="hudFullscreenBtn" title="ملء الشاشة / خروج" aria-label="ملء الشاشة أو الخروج">
+                <span id="hudFsText">ملء الشاشة</span>
+              </button>
+            </div>
           </div>
 
           <div class="center-flash" id="centerFlash" aria-hidden="true"></div>
 
+          <!-- Custom Synchronized Controls Bar -->
           <div class="controls-bar" id="controlsBar" hidden>
             <div class="progress-wrap" id="progressWrap" dir="ltr">
               <input
@@ -201,6 +209,29 @@
               </div>
 
               <div class="controls-group">
+                <!-- Video Quality Selector -->
+                <div class="quality-wrap" id="qualityWrap">
+                  <button
+                    type="button"
+                    class="quality-btn"
+                    id="qualityBtn"
+                    aria-haspopup="menu"
+                    aria-expanded="false"
+                    aria-label="دقة العرض"
+                    title="تغيير دقة العرض"
+                  >
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                      <circle cx="12" cy="12" r="3" />
+                      <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
+                    </svg>
+                    <span id="qualityBtnLabel">تلقائي</span>
+                  </button>
+                  <div class="quality-menu" id="qualityMenu" role="menu" hidden>
+                    <div class="quality-menu-head">دقة العرض</div>
+                    <div class="quality-options" id="qualityOptions"></div>
+                  </div>
+                </div>
+
                 <div class="volume-control" dir="ltr">
                   <button type="button" class="ctrl-btn" id="muteBtn" aria-label="كتم أو تفعيل الصوت" title="الصوت (M)">
                     <svg id="volHighIcon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -257,11 +288,11 @@
             <line x1="12" y1="16" x2="12" y2="12" />
             <line x1="12" y1="8" x2="12.01" y2="8" />
           </svg>
-          <span id="limitedSyncText">هذا المصدر يتيح مزامنة فتح الفيديو فقط؛ لمزامنة الإيقاف والتقديم بالثانية استخدم يوتيوب أو Vimeo أو رابط MP4 / M3U8.</span>
+          <span id="limitedSyncText">هذا الموقع يتيح مزامنة فتح الفيديو فقط؛ تگدر تستخدم أزرار المشغل نفسه للدقة والتحكم، أو زر «ملء الشاشة» بالأعلى.</span>
         </div>
       </section>
 
-      <!-- Two-Feature Dock ONLY: (1) YouTube Inside Same Window, (2) Paste Any Video Link -->
+      <!-- Two-Feature Dock ONLY: (1) YouTube Inside Same Window, (2) Google / Web Video Browser -->
       <section class="source-dock" aria-label="اختيار الفيديو">
         <div class="dock-header">
           <div class="dock-tabs" role="tablist" aria-label="طريقتا التشغيل">
@@ -282,16 +313,17 @@
             <button
               type="button"
               role="tab"
-              id="tabUrl"
+              id="tabGoogle"
               class="dock-tab"
               aria-selected="false"
-              aria-controls="panelUrl"
+              aria-controls="panelGoogle"
             >
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71" />
-                <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71" />
+                <circle cx="12" cy="12" r="10" />
+                <line x1="2" y1="12" x2="22" y2="12" />
+                <path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z" />
               </svg>
-              <span>رابط فيديو</span>
+              <span>تصفح جوجل</span>
             </button>
           </div>
 
@@ -300,6 +332,7 @@
           </span>
         </div>
 
+        <!-- Feature 1: YouTube Inside Same Window -->
         <div class="dock-panel active" id="panelYoutube" role="tabpanel" aria-labelledby="tabYoutube">
           <form class="input-row" id="ytSearchForm" autocomplete="off">
             <div class="input-box">
@@ -328,33 +361,44 @@
           </div>
         </div>
 
-        <div class="dock-panel" id="panelUrl" role="tabpanel" aria-labelledby="tabUrl" hidden>
-          <form class="input-row" id="urlForm" autocomplete="off">
+        <!-- Feature 2: Google / Open Web Video Search -->
+        <div class="dock-panel" id="panelGoogle" role="tabpanel" aria-labelledby="tabGoogle" hidden>
+          <form class="input-row" id="webSearchForm" autocomplete="off">
             <div class="input-box">
               <svg class="input-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <path d="M15 7h3a5 5 0 0 1 5 5 5 5 0 0 1-5 5h-3m-6 0H6a5 5 0 0 1-5-5 5 5 0 0 1 5-5h3" />
-                <line x1="8" y1="12" x2="16" y2="12" />
+                <circle cx="11" cy="11" r="8" />
+                <line x1="21" y1="21" x2="16.65" y2="16.65" />
               </svg>
               <input
                 type="text"
-                inputmode="url"
-                id="videoUrlInput"
-                dir="ltr"
-                placeholder="https://example.com/video.mp4"
-                aria-label="رابط الفيديو"
+                id="webSearchInput"
+                placeholder="ابحث عن أي فيديو أو فيلم في الويب وجوجل…"
+                aria-label="بحث في جوجل والويب"
               />
-              <button type="button" class="paste-btn" id="pasteUrlBtn" title="لصق من الحافظة">لصق</button>
+              <button type="button" class="clear-btn" id="webClearBtn" hidden aria-label="مسح البحث">×</button>
             </div>
-            <button type="submit" class="btn-accent" id="playUrlBtn">
-              <span>تشغيل متزامن</span>
-            </button>
+            <div class="web-actions">
+              <button type="submit" class="btn-accent" id="webSearchBtn">
+                <span>بحث</span>
+              </button>
+              <button type="button" class="btn-secondary" id="openGoogleBtn" title="فتح البحث في فيديوهات جوجل">
+                <span>في جوجل ↗</span>
+              </button>
+            </div>
           </form>
 
-          <div class="url-meta-row">
-            <span class="detected-pill" id="detectedTypePill" hidden></span>
-            <span class="url-help">
-              يدعم: YouTube، روابط الفيديو المباشرة (MP4 / WebM / OGG)، البث المباشر (M3U8)، Vimeo، Dailymotion، Twitch.
-            </span>
+          <div class="source-filters" id="webSourceFilters" role="group" aria-label="مصدر نتائج الويب">
+            <button type="button" class="filter-chip active" data-source="all" aria-pressed="true">الكل</button>
+            <button type="button" class="filter-chip" data-source="dailymotion" aria-pressed="false">Dailymotion</button>
+            <button type="button" class="filter-chip" data-source="archive" aria-pressed="false">أفلام ومقاطع (Archive)</button>
+            <button type="button" class="filter-chip" data-source="youtube" aria-pressed="false">YouTube</button>
+          </div>
+
+          <div class="yt-results-area" id="webResultsArea">
+            <div class="yt-hint" id="webHint">
+              ابحث عن أي فيديو من مواقع الويب (Dailymotion وArchive.org وYouTube) واضغط عليه ليُعرض مباشرة بالمنصة. كما يمكنك فتح بحث جوجل الكامل من زر «في جوجل ↗» (لأن جوجل يمنع تضمين صفحته داخل التطبيقات).
+            </div>
+            <div class="yt-grid" id="webGrid" hidden></div>
           </div>
         </div>
       </section>

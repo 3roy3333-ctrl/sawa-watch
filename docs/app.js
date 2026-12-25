@@ -24,11 +24,14 @@
     emptyState: document.getElementById('emptyState'),
     errorOverlay: document.getElementById('errorOverlay'),
     errorMessage: document.getElementById('errorMessage'),
+    openSourceBtn: document.getElementById('openSourceBtn'),
     unlockOverlay: document.getElementById('unlockOverlay'),
     stageTopHud: document.getElementById('stageTopHud'),
     sourceBadge: document.getElementById('sourceBadge'),
     nowPlayingTitle: document.getElementById('nowPlayingTitle'),
     nativeControlsToggleBtn: document.getElementById('nativeControlsToggleBtn'),
+    hudFullscreenBtn: document.getElementById('hudFullscreenBtn'),
+    hudFsText: document.getElementById('hudFsText'),
     centerFlash: document.getElementById('centerFlash'),
 
     controlsBar: document.getElementById('controlsBar'),
@@ -43,6 +46,13 @@
     fwd10Btn: document.getElementById('fwd10Btn'),
     currentTimeText: document.getElementById('currentTimeText'),
     durationText: document.getElementById('durationText'),
+
+    qualityWrap: document.getElementById('qualityWrap'),
+    qualityBtn: document.getElementById('qualityBtn'),
+    qualityBtnLabel: document.getElementById('qualityBtnLabel'),
+    qualityMenu: document.getElementById('qualityMenu'),
+    qualityOptions: document.getElementById('qualityOptions'),
+
     muteBtn: document.getElementById('muteBtn'),
     volHighIcon: document.getElementById('volHighIcon'),
     volMuteIcon: document.getElementById('volMuteIcon'),
@@ -56,9 +66,9 @@
     dockLockNote: document.getElementById('dockLockNote'),
 
     tabYoutube: document.getElementById('tabYoutube'),
-    tabUrl: document.getElementById('tabUrl'),
+    tabGoogle: document.getElementById('tabGoogle'),
     panelYoutube: document.getElementById('panelYoutube'),
-    panelUrl: document.getElementById('panelUrl'),
+    panelGoogle: document.getElementById('panelGoogle'),
 
     ytSearchForm: document.getElementById('ytSearchForm'),
     ytSearchInput: document.getElementById('ytSearchInput'),
@@ -67,11 +77,14 @@
     ytHint: document.getElementById('ytHint'),
     ytGrid: document.getElementById('ytGrid'),
 
-    urlForm: document.getElementById('urlForm'),
-    videoUrlInput: document.getElementById('videoUrlInput'),
-    pasteUrlBtn: document.getElementById('pasteUrlBtn'),
-    playUrlBtn: document.getElementById('playUrlBtn'),
-    detectedTypePill: document.getElementById('detectedTypePill'),
+    webSearchForm: document.getElementById('webSearchForm'),
+    webSearchInput: document.getElementById('webSearchInput'),
+    webClearBtn: document.getElementById('webClearBtn'),
+    webSearchBtn: document.getElementById('webSearchBtn'),
+    openGoogleBtn: document.getElementById('openGoogleBtn'),
+    webSourceFilters: document.getElementById('webSourceFilters'),
+    webHint: document.getElementById('webHint'),
+    webGrid: document.getElementById('webGrid'),
 
     toast: document.getElementById('toast'),
   };
@@ -87,6 +100,32 @@
   const PRESENCE_STALE_MS = 26_000;
   const HEARTBEAT_MS = 7_000;
   const SYNC_TICK_MS = 4_000;
+
+  const YT_QUALITY_LABELS = {
+    highres: '4K+',
+    hd2160: '4K (2160p)',
+    hd1440: '2K (1440p)',
+    hd1080: '1080p HD',
+    hd720: '720p HD',
+    large: '480p',
+    medium: '360p',
+    small: '240p',
+    tiny: '144p',
+    auto: 'تلقائي',
+  };
+  const YT_QUALITY_SHORT = {
+    highres: '4K+',
+    hd2160: '4K',
+    hd1440: '1440p',
+    hd1080: '1080p',
+    hd720: '720p',
+    large: '480p',
+    medium: '360p',
+    small: '240p',
+    tiny: '144p',
+    auto: 'تلقائي',
+  };
+  const YT_DEFAULT_ORDER = ['hd2160', 'hd1440', 'hd1080', 'hd720', 'large', 'medium', 'small', 'tiny'];
 
   // ---- Room & Identity ----
   function randomToken(len = 8) {
@@ -109,9 +148,7 @@
     const generated = `r-${randomToken(7)}`;
     params.set('room', generated);
     const nextUrl = `${window.location.pathname}?${params.toString()}${window.location.hash}`;
-    try {
-      window.history.replaceState({}, '', nextUrl);
-    } catch {}
+    try { window.history.replaceState({}, '', nextUrl); } catch {}
     return generated;
   }
 
@@ -148,7 +185,7 @@
   let syncTickTimer = null;
   let peerPruneTimer = null;
 
-  const peers = new Map(); // clientId -> { clientId, joinedAt, aliveAt }
+  const peers = new Map();
   let roomState = {
     hostClientId: null,
     allowAllControl: false,
@@ -176,8 +213,18 @@
   let localVolume = 100;
   let localMuted = false;
   let nativeControlsOpen = false;
+  let pseudoFullscreen = false;
   let hideHudTimer = null;
   let toastTimer = null;
+  let currentErrorSourceUrl = null;
+
+  // Quality State
+  let selectedQuality = 'auto'; // 'auto' | yt code | hls level index | direct url
+  let availableDirectQualities = [];
+
+  // Web Search State
+  let webSourceFilter = 'all';
+  let lastWebResults = [];
 
   // ---- Helpers ----
   function isHost() {
@@ -240,13 +287,17 @@
     el.centerFlash.classList.add('show');
   }
 
-  function showErrorOverlay(message) {
+  function showErrorOverlay(message, sourceUrl = null) {
     el.errorMessage.textContent = message;
+    currentErrorSourceUrl = sourceUrl && /^https?:\/\//i.test(sourceUrl) ? sourceUrl : null;
+    el.openSourceBtn.hidden = !currentErrorSourceUrl;
     el.errorOverlay.hidden = false;
   }
 
   function hideErrorOverlay() {
     el.errorOverlay.hidden = true;
+    currentErrorSourceUrl = null;
+    el.openSourceBtn.hidden = true;
   }
 
   function showUnlockOverlay() {
@@ -294,6 +345,22 @@
     return null;
   }
 
+  function extractArchiveId(input) {
+    try {
+      const u = new URL(/^https?:\/\//i.test(input) ? input : `https://${input}`);
+      if (!u.hostname.replace(/^www\./, '').toLowerCase().endsWith('archive.org')) return null;
+      const m = u.pathname.match(/\/(?:details|embed)\/([^/?#]+)/);
+      return m ? decodeURIComponent(m[1]) : null;
+    } catch {
+      return null;
+    }
+  }
+
+  function looksLikeUrl(text) {
+    const t = String(text || '').trim();
+    return /^https?:\/\//i.test(t) || /^(www\.)?(youtube\.com|youtu\.be|vimeo\.com|dailymotion\.com|dai\.ly|twitch\.tv|archive\.org)\//i.test(t);
+  }
+
   function deriveFileTitle(parsed) {
     const segments = parsed.pathname.split('/').filter(Boolean);
     const last = segments[segments.length - 1];
@@ -304,6 +371,7 @@
   function parseMediaUrl(rawUrl) {
     const trimmed = String(rawUrl || '').trim();
     if (!trimmed) return null;
+
     const ytId = extractYouTubeId(trimmed);
     if (ytId) {
       return {
@@ -401,26 +469,28 @@
       };
     }
 
+    if (/\.(mp4|webm|ogg|ogv|mov|m4v)$/.test(p)) {
+      return {
+        kind: 'direct',
+        url: parsed.href,
+        thumbnail: '',
+        title: deriveFileTitle(parsed),
+        channel: host,
+        duration: 0,
+        syncSupport: 'full',
+      };
+    }
+
+    // Generic website URL -> try embedding inside the platform
     return {
-      kind: 'direct',
+      kind: 'webpage',
       url: parsed.href,
       thumbnail: '',
-      title: deriveFileTitle(parsed),
+      title: host,
       channel: host,
       duration: 0,
-      syncSupport: 'full',
+      syncSupport: 'limited',
     };
-  }
-
-  function detectUrlType(raw) {
-    const parsed = parseMediaUrl(raw);
-    if (!parsed) return null;
-    if (parsed.kind === 'youtube') return { kind: 'youtube', label: 'YouTube — مزامنة كاملة' };
-    if (parsed.kind === 'vimeo') return { kind: 'vimeo', label: 'Vimeo — مزامنة كاملة' };
-    if (parsed.kind === 'dailymotion') return { kind: 'dailymotion', label: 'Dailymotion — مزامنة الفتح' };
-    if (parsed.kind === 'twitch') return { kind: 'twitch', label: 'Twitch — مزامنة الفتح' };
-    if (parsed.kind === 'hls') return { kind: 'hls', label: 'بث HLS (M3U8) — مزامنة كاملة' };
-    return { kind: 'direct', label: 'فيديو مباشر — مزامنة كاملة' };
   }
 
   async function enrichMetadata(media) {
@@ -440,6 +510,60 @@
     return media;
   }
 
+  async function resolveArchiveItem(identifier, fallbackTitle = '') {
+    const res = await fetch(`https://archive.org/metadata/${encodeURIComponent(identifier)}`, {
+      signal: AbortSignal.timeout(6500),
+    });
+    if (!res.ok) throw new Error('تعذر جلب ملف الفيديو من Archive.org');
+    const data = await res.json();
+    const mp4s = (data.files || [])
+      .filter((f) => f && typeof f.name === 'string' && /\.mp4$/i.test(f.name))
+      .map((f) => {
+        const h = Number(f.height) || 0;
+        const size = Number(f.size) || 0;
+        const url = `https://archive.org/download/${encodeURIComponent(identifier)}/${f.name.split('/').map(encodeURIComponent).join('/')}`;
+        const label = h > 0 ? `${h}p` : (f.format === '512Kb MPEG4' ? '360p' : 'MP4');
+        return { label, height: h, size, url, name: f.name };
+      });
+
+    if (!mp4s.length) {
+      return {
+        kind: 'webpage',
+        url: `https://archive.org/embed/${encodeURIComponent(identifier)}`,
+        title: (data.metadata && data.metadata.title) || fallbackTitle || identifier,
+        channel: 'Archive.org',
+        thumbnail: `https://archive.org/services/img/${encodeURIComponent(identifier)}`,
+        duration: 0,
+        syncSupport: 'limited',
+      };
+    }
+
+    // Deduplicate by label keeping highest quality / best file size per resolution
+    const byLabel = new Map();
+    for (const q of mp4s) {
+      const prev = byLabel.get(q.label);
+      if (!prev || q.size > prev.size) byLabel.set(q.label, q);
+    }
+    const qualities = Array.from(byLabel.values()).sort((a, b) => (b.height - a.height) || (b.size - a.size));
+    const best = qualities[0];
+    const title = Array.isArray(data.metadata?.title)
+      ? data.metadata.title[0]
+      : (data.metadata?.title || fallbackTitle || identifier);
+
+    return {
+      kind: 'direct',
+      url: best.url,
+      archiveId: identifier,
+      qualities: qualities.map((q) => ({ label: q.label, height: q.height, url: q.url })),
+      title: String(title).slice(0, 140),
+      channel: 'Archive.org',
+      thumbnail: `https://archive.org/services/img/${encodeURIComponent(identifier)}`,
+      duration: Number(data.files?.find((f) => f.name === best.name)?.length) || 0,
+      syncSupport: 'full',
+    };
+  }
+
+  // ---- Search APIs ----
   async function searchYouTube(query) {
     const q = String(query || '').trim();
     if (!q) throw new Error('اكتب كلمة بحث أو الصق رابط يوتيوب');
@@ -447,11 +571,11 @@
     for (const base of PIPED_INSTANCES) {
       try {
         const res = await fetch(`${base}/search?q=${encodeURIComponent(q)}&filter=videos`, {
-          signal: AbortSignal.timeout(6500),
+          signal: AbortSignal.timeout(7000),
         });
         if (!res.ok) continue;
         const data = await res.json();
-        const items = (data.items || [])
+        return (data.items || [])
           .filter((it) => it.type === 'stream' && typeof it.url === 'string')
           .map((it) => {
             const m = it.url.match(/v=([a-zA-Z0-9_-]{11})/);
@@ -459,6 +583,8 @@
             const videoId = m[1];
             const duration = Number(it.duration) > 0 ? Number(it.duration) : 0;
             return {
+              source: 'youtube',
+              sourceLabel: 'YouTube',
               videoId,
               title: it.title || 'فيديو يوتيوب',
               channel: it.uploaderName || 'YouTube',
@@ -472,10 +598,68 @@
           })
           .filter(Boolean)
           .slice(0, 16);
-        return items;
       } catch {}
     }
-    throw new Error('تعذر جلب نتائج البحث حالياً، تگدر تلصق رابط فيديو يوتيوب مباشرة وسيعمل فوراً.');
+    throw new Error('تعذر جلب نتائج يوتيوب حالياً، جرّب لصق رابط الفيديو مباشرة.');
+  }
+
+  async function searchDailymotion(query) {
+    const url = `https://api.dailymotion.com/videos?search=${encodeURIComponent(query)}&limit=10&fields=id,title,thumbnail_360_url,duration,owner.screenname,url`;
+    const res = await fetch(url, { signal: AbortSignal.timeout(6500) });
+    if (!res.ok) throw new Error('تعذر البحث في Dailymotion');
+    const data = await res.json();
+    return (data.list || []).map((v) => ({
+      source: 'dailymotion',
+      sourceLabel: 'Dailymotion',
+      videoId: v.id,
+      title: v.title || 'فيديو Dailymotion',
+      channel: v['owner.screenname'] || 'Dailymotion',
+      thumbnail: v.thumbnail_360_url || `https://www.dailymotion.com/thumbnail/video/${v.id}`,
+      duration: Number(v.duration) || 0,
+      durationText: Number(v.duration) > 0 ? formatTime(Number(v.duration)) : '',
+      url: v.url || `https://www.dailymotion.com/video/${v.id}`,
+      ago: '',
+      isLive: false,
+    }));
+  }
+
+  async function searchArchive(query) {
+    const safeQ = query.replace(/[()"]/g, ' ').trim();
+    const url = `https://archive.org/advancedsearch.php?q=mediatype:movies+AND+format:MPEG4+AND+(${encodeURIComponent(safeQ)})&fl[]=identifier,title,creator,downloads&sort[]=downloads+desc&rows=8&output=json`;
+    const res = await fetch(url, { signal: AbortSignal.timeout(6500) });
+    if (!res.ok) throw new Error('تعذر البحث في Archive.org');
+    const data = await res.json();
+    return ((data.response && data.response.docs) || []).map((doc) => ({
+      source: 'archive',
+      sourceLabel: 'Archive',
+      archiveId: doc.identifier,
+      title: Array.isArray(doc.title) ? doc.title[0] : (doc.title || doc.identifier),
+      channel: Array.isArray(doc.creator) ? doc.creator[0] : (doc.creator || 'Archive.org'),
+      thumbnail: `https://archive.org/services/img/${encodeURIComponent(doc.identifier)}`,
+      duration: 0,
+      durationText: 'MP4',
+      url: `https://archive.org/details/${encodeURIComponent(doc.identifier)}`,
+      ago: '',
+      isLive: false,
+    }));
+  }
+
+  async function searchWebVideos(query) {
+    const tasks = [
+      searchDailymotion(query).catch(() => []),
+      searchArchive(query).catch(() => []),
+      searchYouTube(query).then((list) => list.slice(0, 8)).catch(() => []),
+    ];
+    const [dm, ar, yt] = await Promise.all(tasks);
+    // Interleave cleanly so user sees diverse web sources right away
+    const merged = [];
+    const maxLen = Math.max(dm.length, ar.length, yt.length);
+    for (let i = 0; i < maxLen; i++) {
+      if (dm[i]) merged.push(dm[i]);
+      if (ar[i]) merged.push(ar[i]);
+      if (yt[i]) merged.push(yt[i]);
+    }
+    return merged;
   }
 
   // ---- Serverless MQTT Sync Engine ----
@@ -551,7 +735,6 @@
       setConnectionUi('online');
       client.subscribe([`${TOPIC_PRESENCE_PREFIX}+`, TOPIC_STATE, TOPIC_CMD], { qos: 0 }, () => {
         if (joinTimer) clearTimeout(joinTimer);
-        // Brief window to collect retained presence + room state before claiming host
         joinTimer = setTimeout(() => {
           joined = true;
           peers.set(clientId, { clientId, joinedAt: identity.joinedAt, aliveAt: Date.now() });
@@ -565,9 +748,7 @@
             }
           }
           renderPermissionsUi();
-          if (roomState.media) {
-            applyRoomState(roomState, true);
-          }
+          if (roomState.media) applyRoomState(roomState);
         }, 850);
       });
 
@@ -640,7 +821,7 @@
             } else if (joined && prevHost && prevHost !== roomState.hostClientId && isHost()) {
               showToast('أصبحت أنت المضيف المتحكم الآن');
             }
-            applyRoomState(roomState, !joined);
+            applyRoomState(roomState);
           }
         } catch {}
         return;
@@ -706,7 +887,7 @@
     if (prevAllow !== roomState.allowAllControl) {
       showToast(roomState.allowAllControl ? 'تم منح التحكم للاثنين' : 'أصبح التحكم بيد المضيف فقط');
     }
-    applyRoomState(roomState, false);
+    applyRoomState(roomState);
     publishState();
     return true;
   }
@@ -744,7 +925,6 @@
     el.fwd10Btn.disabled = !canCtrl;
     el.seekSlider.disabled = !canCtrl;
     el.dockLockNote.hidden = canCtrl;
-    el.playUrlBtn.disabled = !canCtrl;
 
     if (!canCtrl && nativeControlsOpen) {
       nativeControlsOpen = false;
@@ -766,17 +946,18 @@
       el.limitedSyncNote.hidden = true;
       hideErrorOverlay();
       hideUnlockOverlay();
-      highlightActiveYtCard(null);
+      closeQualityMenu();
+      highlightActiveCards(null);
       return;
     }
 
-    const nextKey = `${media.kind}:${media.videoId || media.twitchChannel || media.twitchVideo || media.url}`;
+    const nextKey = `${media.kind}:${media.videoId || media.archiveId || media.twitchChannel || media.twitchVideo || media.url}`;
     el.emptyState.hidden = true;
     el.stageTopHud.hidden = false;
     el.nowPlayingTitle.textContent = media.title || 'فيديو';
-    el.sourceBadge.textContent = sourceLabel(media.kind);
+    el.sourceBadge.textContent = sourceLabel(media.kind, media);
     el.limitedSyncNote.hidden = media.syncSupport !== 'limited';
-    highlightActiveYtCard(media.kind === 'youtube' ? media.videoId : null);
+    highlightActiveCards(media.videoId || media.archiveId || null);
 
     const isFullSync = media.syncSupport !== 'limited';
     el.controlsBar.hidden = !isFullSync;
@@ -784,9 +965,13 @@
 
     if (nextKey !== activeMediaKey) {
       activeMediaKey = nextKey;
+      selectedQuality = 'auto';
+      availableDirectQualities = Array.isArray(media.qualities) ? media.qualities : [];
       hideErrorOverlay();
       hideUnlockOverlay();
+      closeQualityMenu();
       loadMediaIntoPlayer(media, expectedTime(), state.isPlaying);
+      renderQualityMenu();
     } else if (isFullSync) {
       syncDriftTo(expectedTime(), state.isPlaying, true);
     }
@@ -795,14 +980,221 @@
     scheduleHudAutoHide();
   }
 
-  function sourceLabel(kind) {
+  function sourceLabel(kind, media) {
+    if (media && media.archiveId) return 'Archive';
     switch (kind) {
       case 'youtube': return 'YouTube';
       case 'hls': return 'HLS مباشر';
       case 'vimeo': return 'Vimeo';
       case 'dailymotion': return 'Dailymotion';
       case 'twitch': return 'Twitch';
+      case 'webpage': return 'صفحة ويب';
       default: return 'فيديو مباشر';
+    }
+  }
+
+  // ---- Video Quality Selector ----
+  function closeQualityMenu() {
+    el.qualityMenu.hidden = true;
+    el.qualityBtn.setAttribute('aria-expanded', 'false');
+  }
+
+  function toggleQualityMenu(e) {
+    if (e) e.stopPropagation();
+    const opening = el.qualityMenu.hidden;
+    if (opening) {
+      renderQualityMenu();
+      el.qualityMenu.hidden = false;
+      el.qualityBtn.setAttribute('aria-expanded', 'true');
+      scheduleHudAutoHide();
+    } else {
+      closeQualityMenu();
+    }
+  }
+
+  function getQualityItems() {
+    const media = roomState.media;
+    if (!media) return [];
+
+    if (media.kind === 'youtube') {
+      let levels = [];
+      if (ytPlayer && ytPlayerReady) {
+        try {
+          levels = (ytPlayer.getAvailableQualityLevels() || []).filter((l) => l && l !== 'auto');
+        } catch {}
+      }
+      if (!levels.length) levels = ['hd1080', 'hd720', 'large', 'medium', 'small'];
+      levels.sort((a, b) => YT_DEFAULT_ORDER.indexOf(a) - YT_DEFAULT_ORDER.indexOf(b));
+      const actual = (ytPlayer && ytPlayerReady && typeof ytPlayer.getPlaybackQuality === 'function')
+        ? ytPlayer.getPlaybackQuality()
+        : '';
+      const items = [
+        {
+          id: 'auto',
+          label: actual && YT_QUALITY_SHORT[actual] && selectedQuality === 'auto'
+            ? `تلقائي (${YT_QUALITY_SHORT[actual]})`
+            : 'تلقائي',
+          shortLabel: actual && YT_QUALITY_SHORT[actual] && selectedQuality === 'auto'
+            ? YT_QUALITY_SHORT[actual]
+            : 'تلقائي',
+        },
+        ...levels.map((code) => ({
+          id: code,
+          label: YT_QUALITY_LABELS[code] || code,
+          shortLabel: YT_QUALITY_SHORT[code] || code,
+        })),
+      ];
+      return items;
+    }
+
+    if (media.kind === 'hls' && hlsInstance && Array.isArray(hlsInstance.levels) && hlsInstance.levels.length > 0) {
+      const seen = new Set();
+      const sorted = hlsInstance.levels
+        .map((lvl, index) => ({
+          index,
+          height: Number(lvl.height) || 0,
+          bitrate: Number(lvl.bitrate) || 0,
+        }))
+        .sort((a, b) => (b.height - a.height) || (b.bitrate - a.bitrate));
+      const items = [{ id: 'auto', label: 'تلقائي (Auto)', shortLabel: 'تلقائي' }];
+      for (const lvl of sorted) {
+        const key = lvl.height > 0 ? `${lvl.height}p` : `${Math.round(lvl.bitrate / 1000)}k`;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        items.push({ id: `hls:${lvl.index}`, label: key, shortLabel: key });
+      }
+      return items;
+    }
+
+    if (media.kind === 'direct') {
+      if (availableDirectQualities.length > 1) {
+        return availableDirectQualities.map((q) => ({
+          id: `direct:${q.url}`,
+          label: q.label || (q.height ? `${q.height}p` : 'MP4'),
+          shortLabel: q.height ? `${q.height}p` : (q.label || 'MP4'),
+          url: q.url,
+        }));
+      }
+      const h = el.htmlVideo.videoHeight;
+      if (h > 0) {
+        return [{ id: 'single', label: `${h}p (الدقة الأصلية الوحيدة)`, shortLabel: `${h}p` }];
+      }
+      return [{ id: 'auto', label: 'الدقة الأصلية للملف', shortLabel: 'أصلي' }];
+    }
+
+    return [];
+  }
+
+  function renderQualityMenu() {
+    const items = getQualityItems();
+    el.qualityOptions.innerHTML = '';
+
+    if (!items.length) {
+      el.qualityBtnLabel.textContent = 'تلقائي';
+      const note = document.createElement('div');
+      note.className = 'quality-empty-note';
+      note.textContent = 'يمكنك تغيير الجودة من أيقونة الإعدادات داخل المشغل نفسه.';
+      el.qualityOptions.appendChild(note);
+      return;
+    }
+
+    let activeItem = items.find((it) => it.id === selectedQuality);
+    if (!activeItem) {
+      activeItem = items[0];
+      if (roomState.media && roomState.media.kind === 'direct' && availableDirectQualities.length > 1) {
+        activeItem = items.find((it) => it.url === roomState.media.url) || items[0];
+      }
+    }
+    el.qualityBtnLabel.textContent = activeItem.shortLabel || 'تلقائي';
+
+    for (const item of items) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'quality-option';
+      btn.setAttribute('role', 'menuitemradio');
+      const isAct = item.id === activeItem.id;
+      btn.classList.toggle('active', isAct);
+      btn.setAttribute('aria-checked', String(isAct));
+
+      const labelSpan = document.createElement('span');
+      labelSpan.textContent = item.label;
+      const checkSpan = document.createElement('span');
+      checkSpan.className = 'q-check';
+      checkSpan.textContent = isAct ? '✓' : '';
+
+      btn.appendChild(labelSpan);
+      btn.appendChild(checkSpan);
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        applyQualitySelection(item);
+        closeQualityMenu();
+      });
+      el.qualityOptions.appendChild(btn);
+    }
+  }
+
+  function applyQualitySelection(item) {
+    const media = roomState.media;
+    if (!media || item.id === 'single') return;
+
+    selectedQuality = item.id;
+    el.qualityBtnLabel.textContent = item.shortLabel || 'تلقائي';
+
+    if (media.kind === 'youtube' && ytPlayer && ytPlayerReady) {
+      try {
+        if (item.id === 'auto') {
+          if (typeof ytPlayer.setPlaybackQualityRange === 'function') {
+            ytPlayer.setPlaybackQualityRange('tiny', 'highres');
+          }
+          ytPlayer.setPlaybackQuality('default');
+          showToast('تم ضبط الجودة على تلقائي');
+        } else {
+          isApplyingRemote = true;
+          lastRemoteApplyAt = Date.now();
+          if (typeof ytPlayer.setPlaybackQualityRange === 'function') {
+            ytPlayer.setPlaybackQualityRange(item.id, item.id);
+          }
+          ytPlayer.setPlaybackQuality(item.id);
+          const cur = getCurrentPlayerTime();
+          if (cur > 0) ytPlayer.seekTo(cur, true);
+          setTimeout(() => { isApplyingRemote = false; }, 650);
+          showToast(`تم طلب جودة العرض: ${item.shortLabel}`);
+        }
+      } catch {
+        showToast('تعذر تغيير الجودة لهذا الفيديو حالياً');
+      }
+      setTimeout(renderQualityMenu, 500);
+      return;
+    }
+
+    if (media.kind === 'hls' && hlsInstance) {
+      if (item.id === 'auto') {
+        hlsInstance.currentLevel = -1;
+        showToast('تم ضبط جودة البث على تلقائي');
+      } else if (item.id.startsWith('hls:')) {
+        const lvl = Number(item.id.slice(4));
+        if (Number.isInteger(lvl)) {
+          hlsInstance.currentLevel = lvl;
+          showToast(`تم تغيير جودة البث إلى ${item.shortLabel}`);
+        }
+      }
+      renderQualityMenu();
+      return;
+    }
+
+    if (media.kind === 'direct' && item.url) {
+      const video = el.htmlVideo;
+      const keepTime = Number(video.currentTime) || 0;
+      const keepPlaying = !video.paused;
+      video.src = item.url;
+      video.load();
+      video.addEventListener('loadedmetadata', function restore() {
+        video.removeEventListener('loadedmetadata', restore);
+        try { video.currentTime = keepTime; } catch {}
+        if (keepPlaying) tryPlayHtmlVideo();
+      });
+      showToast(`تم تغيير دقة الفيديو إلى ${item.shortLabel}`);
+      renderQualityMenu();
     }
   }
 
@@ -858,6 +1250,9 @@
       el.embedFrame.src = media.twitchVideo
         ? `https://player.twitch.tv/?video=${encodeURIComponent(media.twitchVideo)}&parent=${encodeURIComponent(parent)}&autoplay=true`
         : `https://player.twitch.tv/?channel=${encodeURIComponent(media.twitchChannel)}&parent=${encodeURIComponent(parent)}&autoplay=true`;
+    } else if (media.kind === 'webpage') {
+      el.embedFrame.hidden = false;
+      el.embedFrame.src = media.url;
     }
   }
 
@@ -886,7 +1281,7 @@
         else ytPlayer.cueVideoById({ videoId, startSeconds: startAt });
         applyLocalVolume();
       } catch {}
-      setTimeout(() => { isApplyingRemote = false; }, 600);
+      setTimeout(() => { isApplyingRemote = false; renderQualityMenu(); }, 700);
       return;
     }
 
@@ -920,7 +1315,11 @@
             }
             syncDriftTo(expectedTime(), roomState.isPlaying, true);
             maybeReportDuration(ytPlayer.getDuration());
+            renderQualityMenu();
           }
+        },
+        onPlaybackQualityChange: () => {
+          renderQualityMenu();
         },
         onStateChange: (ev) => {
           if (!roomState.media || roomState.media.kind !== 'youtube') return;
@@ -928,6 +1327,7 @@
           if (ev.data === YTState.PLAYING) {
             hideUnlockOverlay();
             maybeReportDuration(ytPlayer.getDuration());
+            renderQualityMenu();
           }
           if (isApplyingRemote || Date.now() - lastRemoteApplyAt < 900) return;
           if (!hasControl()) {
@@ -946,7 +1346,10 @@
           }
         },
         onError: () => {
-          showErrorOverlay('هذا الفيديو في يوتيوب لا يسمح بالتشغيل خارج موقع يوتيوب أو غير متاح حالياً.');
+          showErrorOverlay(
+            'هذا الفيديو في يوتيوب لا يسمح بالتشغيل خارج موقع يوتيوب أو غير متاح حالياً.',
+            roomState.media?.url || null
+          );
         },
       },
     });
@@ -961,6 +1364,7 @@
       hideErrorOverlay();
       maybeReportDuration(video.duration);
       syncDriftTo(expectedTime(), roomState.isPlaying, true);
+      renderQualityMenu();
       video.removeEventListener('loadedmetadata', onLoaded);
     };
     video.addEventListener('loadedmetadata', onLoaded);
@@ -971,18 +1375,20 @@
         hlsInstance.loadSource(media.url);
         hlsInstance.attachMedia(video);
         hlsInstance.on(window.Hls.Events.MANIFEST_PARSED, () => {
+          renderQualityMenu();
           if (shouldPlay) tryPlayHtmlVideo();
         });
+        hlsInstance.on(window.Hls.Events.LEVEL_SWITCHED, () => renderQualityMenu());
         hlsInstance.on(window.Hls.Events.ERROR, (_e, data) => {
           if (data && data.fatal) {
-            showErrorOverlay('تعذر تشغيل رابط البث (M3U8). تأكد من صلاحية الرابط وأنه يسمح بالبث المباشر.');
+            showErrorOverlay('تعذر تشغيل رابط البث (M3U8). تأكد من صلاحية الرابط وأنه يسمح بالبث المباشر.', media.url);
           }
         });
       } else if (video.canPlayType('application/vnd.apple.mpegurl')) {
         video.src = media.url;
         if (shouldPlay) tryPlayHtmlVideo();
       } else {
-        showErrorOverlay('متصفحك لا يدعم تشغيل بث M3U8 مباشرة.');
+        showErrorOverlay('متصفحك لا يدعم تشغيل بث M3U8 مباشرة.', media.url);
       }
       return;
     }
@@ -1009,11 +1415,15 @@
 
   el.htmlVideo.addEventListener('error', () => {
     if (roomState.media && (roomState.media.kind === 'direct' || roomState.media.kind === 'hls')) {
-      showErrorOverlay('تعذر تشغيل هذا الرابط. قد يكون الموقع يمنع التشغيل الخارجي أو أن الرابط ليس ملف فيديو مباشر (مثل MP4 أو M3U8).');
+      showErrorOverlay(
+        'تعذر تشغيل هذا الفيديو مباشرة داخل المشغل. قد يكون الموقع يمنع التشغيل الخارجي.',
+        roomState.media.url
+      );
     }
   });
 
   el.htmlVideo.addEventListener('durationchange', () => maybeReportDuration(el.htmlVideo.duration));
+  el.htmlVideo.addEventListener('resize', () => renderQualityMenu());
 
   // ---- Vimeo Player API ----
   function loadVimeoVideo(videoId, startAt, shouldPlay) {
@@ -1025,7 +1435,7 @@
       vimeoPlayer.getDuration().then((d) => maybeReportDuration(d)).catch(() => {});
       syncDriftTo(startAt, shouldPlay, true);
     }).catch(() => {
-      showErrorOverlay('تعذر تشغيل فيديو Vimeo. تأكد أن الفيديو عام ومسموح بتضمينه.');
+      showErrorOverlay('تعذر تشغيل فيديو Vimeo. تأكد أن الفيديو عام ومسموح بتضمينه.', roomState.media?.url || null);
     });
   }
 
@@ -1088,7 +1498,7 @@
   function syncDriftTo(targetTime, shouldPlay, force) {
     if (!roomState.media) return;
     const kind = roomState.media.kind;
-    if (kind === 'dailymotion' || kind === 'twitch') return;
+    if (kind === 'dailymotion' || kind === 'twitch' || kind === 'webpage') return;
 
     const threshold = force ? 0.6 : 1.6;
     isApplyingRemote = true;
@@ -1191,51 +1601,92 @@
     });
   }
 
-  // ---- Fullscreen ----
+  // ---- Guaranteed Fullscreen (iPhone Safari + Android + Desktop) ----
+  function nativeFsElement() {
+    return document.fullscreenElement || document.webkitFullscreenElement || null;
+  }
+
   function isFullscreen() {
-    return Boolean(document.fullscreenElement || document.webkitFullscreenElement);
+    return Boolean(pseudoFullscreen || nativeFsElement());
   }
 
-  function toggleFullscreen() {
-    const target = el.playerStage;
-    if (!isFullscreen()) {
-      const req = target.requestFullscreen || target.webkitRequestFullscreen;
-      if (req) req.call(target).catch(() => {});
-      else if (el.htmlVideo.webkitEnterFullscreen && !el.htmlVideo.hidden) {
-        el.htmlVideo.webkitEnterFullscreen();
+  function setPseudoFullscreen(active) {
+    pseudoFullscreen = active;
+    el.playerStage.classList.toggle('is-fullscreen', active);
+    document.body.classList.toggle('sawa-fs-open', active);
+    updateFullscreenUi();
+    scheduleHudAutoHide();
+  }
+
+  async function toggleFullscreen(e) {
+    if (e && typeof e.stopPropagation === 'function') e.stopPropagation();
+    closeQualityMenu();
+
+    if (isFullscreen()) {
+      if (nativeFsElement()) {
+        const exit = document.exitFullscreen || document.webkitExitFullscreen;
+        if (exit) {
+          try { await exit.call(document); } catch {}
+        }
       }
-    } else {
-      const exit = document.exitFullscreen || document.webkitExitFullscreen;
-      if (exit) exit.call(document).catch(() => {});
+      setPseudoFullscreen(false);
+      return;
     }
+
+    const target = el.playerStage;
+    const req = target.requestFullscreen || target.webkitRequestFullscreen;
+    // On iOS Safari requestFullscreen is either undefined or fails on non-video divs;
+    // always fall back seamlessly to CSS pseudo-fullscreen so controls stay synced and visible!
+    if (req) {
+      try {
+        await req.call(target);
+        updateFullscreenUi();
+        scheduleHudAutoHide();
+        return;
+      } catch {
+        // Fallback below
+      }
+    }
+    setPseudoFullscreen(true);
   }
 
-  function updateFullscreenIcon() {
+  function updateFullscreenUi() {
     const fs = isFullscreen();
     el.fsEnterIcon.hidden = fs;
     el.fsExitIcon.hidden = !fs;
+    el.hudFsText.textContent = fs ? 'خروج من الشاشة الكاملة' : 'ملء الشاشة';
   }
 
-  document.addEventListener('fullscreenchange', updateFullscreenIcon);
-  document.addEventListener('webkitfullscreenchange', updateFullscreenIcon);
+  document.addEventListener('fullscreenchange', () => {
+    if (!nativeFsElement() && !pseudoFullscreen) {
+      document.body.classList.remove('sawa-fs-open');
+    }
+    updateFullscreenUi();
+    scheduleHudAutoHide();
+  });
+  document.addEventListener('webkitfullscreenchange', () => {
+    updateFullscreenUi();
+    scheduleHudAutoHide();
+  });
 
   // ---- HUD Auto Hide ----
   function scheduleHudAutoHide() {
     el.playerStage.classList.remove('controls-hidden', 'hide-cursor');
     if (hideHudTimer) clearTimeout(hideHudTimer);
-    if (!roomState.media || !roomState.isPlaying || nativeControlsOpen) return;
+    if (!roomState.media || !roomState.isPlaying || nativeControlsOpen || !el.qualityMenu.hidden) return;
+    if (roomState.media.syncSupport === 'limited') return; // Keep HUD exit fullscreen accessible on embeds
     hideHudTimer = setTimeout(() => {
-      if (roomState.isPlaying && !isSeekingUi && !nativeControlsOpen) {
+      if (roomState.isPlaying && !isSeekingUi && !nativeControlsOpen && el.qualityMenu.hidden) {
         el.playerStage.classList.add('controls-hidden');
         if (isFullscreen()) el.playerStage.classList.add('hide-cursor');
       }
-    }, 3000);
+    }, 3200);
   }
 
   el.playerStage.addEventListener('mousemove', scheduleHudAutoHide);
   el.playerStage.addEventListener('touchstart', scheduleHudAutoHide, { passive: true });
   el.playerStage.addEventListener('mouseleave', () => {
-    if (roomState.media && roomState.isPlaying && !isFullscreen() && !nativeControlsOpen) {
+    if (roomState.media && roomState.isPlaying && !isFullscreen() && !nativeControlsOpen && el.qualityMenu.hidden && roomState.media.syncSupport !== 'limited') {
       el.playerStage.classList.add('controls-hidden');
     }
   });
@@ -1276,6 +1727,18 @@
   el.back10Btn.addEventListener('click', () => seekBy(-10));
   el.fwd10Btn.addEventListener('click', () => seekBy(10));
   el.fullscreenBtn.addEventListener('click', toggleFullscreen);
+  el.hudFullscreenBtn.addEventListener('click', toggleFullscreen);
+  el.qualityBtn.addEventListener('click', toggleQualityMenu);
+  el.openSourceBtn.addEventListener('click', () => {
+    if (currentErrorSourceUrl) window.open(currentErrorSourceUrl, '_blank', 'noopener,noreferrer');
+  });
+
+  document.addEventListener('click', (e) => {
+    if (!el.qualityMenu.hidden && !el.qualityWrap.contains(e.target)) {
+      closeQualityMenu();
+    }
+  });
+
   el.syncNowBtn.addEventListener('click', () => {
     userHasInteracted = true;
     syncDriftTo(expectedTime(), roomState.isPlaying, true);
@@ -1284,6 +1747,10 @@
 
   el.stageShield.addEventListener('click', () => {
     userHasInteracted = true;
+    if (!el.qualityMenu.hidden) {
+      closeQualityMenu();
+      return;
+    }
     if (!roomState.media) return;
     if (!el.unlockOverlay.hidden) {
       hideUnlockOverlay();
@@ -1299,7 +1766,7 @@
 
   el.stageShield.addEventListener('dblclick', (e) => {
     e.preventDefault();
-    toggleFullscreen();
+    toggleFullscreen(e);
   });
 
   el.unlockOverlay.addEventListener('click', () => {
@@ -1361,6 +1828,14 @@
   el.progressWrap.addEventListener('mouseleave', () => { el.seekTooltip.hidden = true; });
 
   document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && pseudoFullscreen) {
+      setPseudoFullscreen(false);
+      return;
+    }
+    if (e.key === 'Escape' && !el.qualityMenu.hidden) {
+      closeQualityMenu();
+      return;
+    }
     const tag = (e.target && e.target.tagName) ? e.target.tagName.toLowerCase() : '';
     if (tag === 'input' || tag === 'textarea' || !roomState.media) return;
     if (e.code === 'Space') { e.preventDefault(); togglePlayPause(); }
@@ -1375,73 +1850,82 @@
     const isYt = tab === 'youtube';
     el.tabYoutube.classList.toggle('active', isYt);
     el.tabYoutube.setAttribute('aria-selected', String(isYt));
-    el.tabUrl.classList.toggle('active', !isYt);
-    el.tabUrl.setAttribute('aria-selected', String(!isYt));
+    el.tabGoogle.classList.toggle('active', !isYt);
+    el.tabGoogle.setAttribute('aria-selected', String(!isYt));
     el.panelYoutube.hidden = !isYt;
-    el.panelUrl.hidden = isYt;
+    el.panelGoogle.hidden = isYt;
   }
   el.tabYoutube.addEventListener('click', () => switchTab('youtube'));
-  el.tabUrl.addEventListener('click', () => switchTab('url'));
+  el.tabGoogle.addEventListener('click', () => switchTab('google'));
 
-  // ---- Feature 1: YouTube Search in Same Window ----
-  el.ytSearchInput.addEventListener('input', () => {
-    el.ytClearBtn.hidden = !el.ytSearchInput.value.trim();
-  });
-
-  el.ytClearBtn.addEventListener('click', () => {
-    el.ytSearchInput.value = '';
-    el.ytClearBtn.hidden = true;
-    el.ytGrid.hidden = true;
-    el.ytGrid.innerHTML = '';
-    el.ytHint.hidden = false;
-    el.ytHint.textContent = 'اكتب اسم أي فيديو أو قناة أو بث مباشر، أو الصق رابط يوتيوب ليفتح مباشرة في نفس النافذة.';
-    el.ytSearchInput.focus();
-  });
-
-  function renderYtSkeleton() {
-    el.ytHint.hidden = true;
-    el.ytGrid.hidden = false;
-    el.ytGrid.className = 'yt-loading';
-    el.ytGrid.innerHTML = Array.from({ length: 4 })
+  // ---- Shared Card Rendering ----
+  function renderSkeletonInto(gridEl, hintEl) {
+    hintEl.hidden = true;
+    gridEl.hidden = false;
+    gridEl.className = 'yt-loading';
+    gridEl.innerHTML = Array.from({ length: 4 })
       .map(() => `<div class="skeleton-card"><div class="skeleton-thumb"></div><div class="skeleton-line"></div><div class="skeleton-line short"></div></div>`)
       .join('');
   }
 
-  function highlightActiveYtCard(videoId) {
-    el.ytGrid.querySelectorAll('.yt-card').forEach((c) => {
-      c.classList.toggle('active', Boolean(videoId && c.dataset.videoId === videoId));
+  function highlightActiveCards(activeId) {
+    document.querySelectorAll('.yt-card').forEach((c) => {
+      c.classList.toggle('active', Boolean(activeId && (c.dataset.videoId === activeId || c.dataset.archiveId === activeId)));
     });
   }
 
-  function renderYtResults(items) {
+  function renderVideoCards(items, gridEl, hintEl, showSourceTag) {
     if (!items.length) {
-      el.ytGrid.hidden = true;
-      el.ytHint.hidden = false;
-      el.ytHint.textContent = 'لم يتم العثور على نتائج مطابقة.';
+      gridEl.hidden = true;
+      hintEl.hidden = false;
+      hintEl.textContent = 'لم يتم العثور على نتائج مطابقة.';
       return;
     }
 
-    el.ytHint.hidden = true;
-    el.ytGrid.hidden = false;
-    el.ytGrid.className = 'yt-grid';
-    el.ytGrid.innerHTML = '';
+    hintEl.hidden = true;
+    gridEl.hidden = false;
+    gridEl.className = 'yt-grid';
+    gridEl.innerHTML = '';
 
     for (const item of items) {
       const btn = document.createElement('button');
       btn.type = 'button';
       btn.className = 'yt-card';
-      btn.dataset.videoId = item.videoId;
-      if (roomState.media && roomState.media.kind === 'youtube' && roomState.media.videoId === item.videoId) {
+      if (item.videoId) btn.dataset.videoId = item.videoId;
+      if (item.archiveId) btn.dataset.archiveId = item.archiveId;
+
+      if (roomState.media && ((item.videoId && roomState.media.videoId === item.videoId) || (item.archiveId && roomState.media.archiveId === item.archiveId))) {
         btn.classList.add('active');
       }
 
       const thumbWrap = document.createElement('div');
       thumbWrap.className = 'yt-thumb-wrap';
-      const img = document.createElement('img');
-      img.src = item.thumbnail;
-      img.alt = item.title;
-      img.loading = 'lazy';
-      thumbWrap.appendChild(img);
+      if (item.thumbnail) {
+        const img = document.createElement('img');
+        img.src = item.thumbnail;
+        img.alt = item.title;
+        img.loading = 'lazy';
+        img.onerror = () => {
+          img.remove();
+          const ph = document.createElement('div');
+          ph.className = 'yt-thumb-placeholder';
+          ph.textContent = item.sourceLabel || 'فيديو';
+          thumbWrap.prepend(ph);
+        };
+        thumbWrap.appendChild(img);
+      } else {
+        const ph = document.createElement('div');
+        ph.className = 'yt-thumb-placeholder';
+        ph.textContent = item.sourceLabel || 'فيديو';
+        thumbWrap.appendChild(ph);
+      }
+
+      if (showSourceTag && item.source) {
+        const tag = document.createElement('span');
+        tag.className = `yt-source-tag ${item.source}`;
+        tag.textContent = item.sourceLabel || item.source;
+        thumbWrap.appendChild(tag);
+      }
 
       if (item.durationText || item.isLive) {
         const durBadge = document.createElement('span');
@@ -1465,23 +1949,70 @@
 
       btn.appendChild(thumbWrap);
       btn.appendChild(body);
-      btn.addEventListener('click', () => {
-        const loaded = loadMediaPayload({
-          kind: 'youtube',
-          videoId: item.videoId,
-          url: item.url,
-          title: item.title,
-          channel: item.channel || 'YouTube',
-          thumbnail: item.thumbnail,
-          duration: item.duration || 0,
-          syncSupport: 'full',
-        });
-        if (loaded) showToast(`تم تشغيل: ${item.title}`);
-      });
-
-      el.ytGrid.appendChild(btn);
+      btn.addEventListener('click', () => handleResultClick(item));
+      gridEl.appendChild(btn);
     }
   }
+
+  async function handleResultClick(item) {
+    if (!requireControlOrToast()) return;
+
+    if (item.source === 'youtube') {
+      const loaded = loadMediaPayload({
+        kind: 'youtube',
+        videoId: item.videoId,
+        url: item.url,
+        title: item.title,
+        channel: item.channel || 'YouTube',
+        thumbnail: item.thumbnail,
+        duration: item.duration || 0,
+        syncSupport: 'full',
+      });
+      if (loaded) showToast(`تم تشغيل: ${item.title}`);
+      return;
+    }
+
+    if (item.source === 'dailymotion') {
+      const loaded = loadMediaPayload({
+        kind: 'dailymotion',
+        videoId: item.videoId,
+        url: item.url,
+        title: item.title,
+        channel: item.channel || 'Dailymotion',
+        thumbnail: item.thumbnail,
+        duration: item.duration || 0,
+        syncSupport: 'limited',
+      });
+      if (loaded) showToast(`تم فتح فيديو Dailymotion: ${item.title}`);
+      return;
+    }
+
+    if (item.source === 'archive') {
+      showToast('جارٍ تجهيز الفيديو وجميع الجودات المتاحة…');
+      try {
+        const media = await resolveArchiveItem(item.archiveId, item.title);
+        const loaded = loadMediaPayload(media);
+        if (loaded) showToast(`تم تشغيل: ${media.title}`);
+      } catch (err) {
+        showToast((err && err.message) || 'تعذر فتح الفيديو من Archive.org');
+      }
+    }
+  }
+
+  // ---- Feature 1: YouTube Search ----
+  el.ytSearchInput.addEventListener('input', () => {
+    el.ytClearBtn.hidden = !el.ytSearchInput.value.trim();
+  });
+
+  el.ytClearBtn.addEventListener('click', () => {
+    el.ytSearchInput.value = '';
+    el.ytClearBtn.hidden = true;
+    el.ytGrid.hidden = true;
+    el.ytGrid.innerHTML = '';
+    el.ytHint.hidden = false;
+    el.ytHint.textContent = 'اكتب اسم أي فيديو أو قناة أو بث مباشر، أو الصق رابط يوتيوب ليفتح مباشرة في نفس النافذة.';
+    el.ytSearchInput.focus();
+  });
 
   el.ytSearchForm.addEventListener('submit', async (e) => {
     e.preventDefault();
@@ -1505,10 +2036,10 @@
     }
 
     el.ytSearchBtn.disabled = true;
-    renderYtSkeleton();
+    renderSkeletonInto(el.ytGrid, el.ytHint);
     try {
       const results = await searchYouTube(q);
-      renderYtResults(results);
+      renderVideoCards(results, el.ytGrid, el.ytHint, false);
     } catch (err) {
       el.ytGrid.hidden = true;
       el.ytHint.hidden = false;
@@ -1518,53 +2049,97 @@
     }
   });
 
-  // ---- Feature 2: Paste Any Video URL ----
-  el.videoUrlInput.addEventListener('input', () => {
-    const info = detectUrlType(el.videoUrlInput.value);
-    if (info) {
-      el.detectedTypePill.textContent = info.label;
-      el.detectedTypePill.hidden = false;
-    } else {
-      el.detectedTypePill.hidden = true;
-    }
+  // ---- Feature 2: Google / Web Video Browser ----
+  el.webSearchInput.addEventListener('input', () => {
+    el.webClearBtn.hidden = !el.webSearchInput.value.trim();
   });
 
-  el.pasteUrlBtn.addEventListener('click', async () => {
-    try {
-      const text = await navigator.clipboard.readText();
-      if (text) {
-        el.videoUrlInput.value = text.trim();
-        el.videoUrlInput.dispatchEvent(new Event('input'));
-        el.videoUrlInput.focus();
+  el.webClearBtn.addEventListener('click', () => {
+    el.webSearchInput.value = '';
+    el.webClearBtn.hidden = true;
+    el.webGrid.hidden = true;
+    el.webGrid.innerHTML = '';
+    lastWebResults = [];
+    el.webHint.hidden = false;
+    el.webHint.textContent = 'ابحث عن أي فيديو من مواقع الويب (Dailymotion وArchive.org وYouTube) واضغط عليه ليُعرض مباشرة بالمنصة. كما يمكنك فتح بحث جوجل الكامل من زر «في جوجل ↗».';
+    el.webSearchInput.focus();
+  });
+
+  el.openGoogleBtn.addEventListener('click', () => {
+    const q = el.webSearchInput.value.trim();
+    const url = q
+      ? `https://www.google.com/search?tbm=vid&q=${encodeURIComponent(q)}`
+      : 'https://www.google.com/search?tbm=vid&q=videos';
+    window.open(url, '_blank', 'noopener,noreferrer');
+  });
+
+  el.webSourceFilters.querySelectorAll('.filter-chip').forEach((chip) => {
+    chip.addEventListener('click', () => {
+      webSourceFilter = chip.dataset.source || 'all';
+      el.webSourceFilters.querySelectorAll('.filter-chip').forEach((c) => {
+        const active = c === chip;
+        c.classList.toggle('active', active);
+        c.setAttribute('aria-pressed', String(active));
+      });
+      if (lastWebResults.length) {
+        const filtered = webSourceFilter === 'all'
+          ? lastWebResults
+          : lastWebResults.filter((r) => r.source === webSourceFilter);
+        renderVideoCards(filtered, el.webGrid, el.webHint, true);
       }
-    } catch {
-      showToast('اضغط لصق داخل الخانة');
-      el.videoUrlInput.focus();
-    }
+    });
   });
 
-  el.urlForm.addEventListener('submit', async (e) => {
+  el.webSearchForm.addEventListener('submit', async (e) => {
     e.preventDefault();
-    if (!requireControlOrToast()) return;
-    const rawUrl = el.videoUrlInput.value.trim();
-    if (!rawUrl) {
-      showToast('الصق رابط الفيديو أولاً');
+    const q = el.webSearchInput.value.trim();
+    if (!q) {
+      showToast('اكتب اسم الفيديو أو الموقع للبحث');
       return;
     }
 
-    el.playUrlBtn.disabled = true;
-    el.playUrlBtn.querySelector('span').textContent = 'جارٍ الفتح…';
-    try {
-      const parsed = parseMediaUrl(rawUrl);
-      if (!parsed) {
-        showToast('الرابط غير صالح. تأكد من كتابة رابط كامل.');
-        return;
+    // If user pasted a video or website link directly from Google, open it right in the stage!
+    if (looksLikeUrl(q)) {
+      if (!requireControlOrToast()) return;
+      el.webSearchBtn.disabled = true;
+      try {
+        const archId = extractArchiveId(q);
+        if (archId) {
+          const media = await resolveArchiveItem(archId, archId);
+          loadMediaPayload(media);
+          showToast('تم فتح الفيديو من Archive.org');
+          return;
+        }
+        const parsed = parseMediaUrl(q);
+        if (parsed) {
+          const media = await enrichMetadata(parsed);
+          loadMediaPayload(media);
+          showToast('تم فتح الرابط في منصة المشاهدة');
+          return;
+        }
+      } finally {
+        el.webSearchBtn.disabled = false;
       }
-      const media = await enrichMetadata(parsed);
-      loadMediaPayload(media);
+    }
+
+    el.webSearchBtn.disabled = true;
+    renderSkeletonInto(el.webGrid, el.webHint);
+    try {
+      const results = await searchWebVideos(q);
+      lastWebResults = results;
+      const filtered = webSourceFilter === 'all'
+        ? results
+        : results.filter((r) => r.source === webSourceFilter);
+      renderVideoCards(filtered, el.webGrid, el.webHint, true);
+      if (!results.length) {
+        el.webHint.textContent = 'ما لگينا نتائج مباشرة لهذا البحث. جرّب كلمات أبسط أو اضغط «في جوجل ↗».';
+      }
+    } catch {
+      el.webGrid.hidden = true;
+      el.webHint.hidden = false;
+      el.webHint.textContent = 'تعذر البحث حالياً. جرّب الضغط على «في جوجل ↗».';
     } finally {
-      el.playUrlBtn.disabled = !hasControl();
-      el.playUrlBtn.querySelector('span').textContent = 'تشغيل متزامن';
+      el.webSearchBtn.disabled = false;
     }
   });
 
